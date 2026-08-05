@@ -5,7 +5,7 @@ Wants=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/home/nacho/.local/bin/mx-haptic-btn.py
+ExecStart=%h/.local/bin/mx-haptic-btn.py
 Restart=always
 RestartSec=3
 
