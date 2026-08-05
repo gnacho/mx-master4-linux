@@ -1,0 +1,13 @@
+[Unit]
+Description=MX Master 4 - Haptic button daemon -> Fly-Pie
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/nacho/.local/bin/mx-haptic-btn.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
