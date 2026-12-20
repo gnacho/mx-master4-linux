@@ -8,7 +8,11 @@ NINGUNA tecla remapeada llegue directamente a GNOME. Luego:
 
 No toca HID++ directamente para no contender con Solaar/logiops.
 """
-import os, struct, time, glob, fcntl
+import fcntl
+import glob
+import os
+import struct
+import sys
 
 EVIOCGRAB = 0x40044590
 KEY_F13 = 183       # botón háptico (0x1a0)
@@ -28,10 +32,10 @@ def make_uinput():
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_SYN)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_REL)
-    for c in range(0, 0x300):
+    for c in range(0x300):
         try: fcntl.ioctl(fd, UI_SET_KEYBIT, c)
         except OSError: pass
-    for c in range(0, 0x40):
+    for c in range(0x40):
         try: fcntl.ioctl(fd, UI_SET_RELBIT, c)
         except OSError: pass
     name = b"mx-haptic-proxy\x00"
@@ -46,17 +50,32 @@ def emit(uifd, typ, code, val):
     os.write(uifd, ev + syn)
 
 def find_event():
-    for f in glob.glob("/dev/input/event*"):
+    """Path of the virtual device logid creates, or None.
+
+    There is deliberately no fallback path. The next thing main() does is an
+    exclusive EVIOCGRAB, and guessing a device number means grabbing whatever
+    happens to be there: on this machine event20 is an audio jack, on a laptop
+    it can be the built-in keyboard.
+    """
+    for f in sorted(glob.glob("/dev/input/event*")):
         try:
-            name = open("/sys/class/input/%s/device/name" % os.path.basename(f)).read().strip()
+            with open(f"/sys/class/input/{os.path.basename(f)}/device/name") as fh:
+                name = fh.read().strip()
         except OSError:
             continue
         if name == "LogiOps Virtual Input":
             return f
-    return "/dev/input/event20"
+    return None
 
 def main():
     ev = find_event()
+    if ev is None:
+        # logid is a separate service and may not be up yet. Exiting lets the
+        # unit's Restart=always try again in three seconds, which is what that
+        # policy was written for, and leaves a reason in the journal.
+        print("mx-haptic-btn: no LogiOps Virtual Input device, is logid running?",
+              file=sys.stderr, flush=True)
+        return 1
     efd = os.open(ev, os.O_RDWR)
     fcntl.ioctl(efd, EVIOCGRAB, 1)          # captura exclusiva
     uifd = make_uinput()
@@ -84,4 +103,4 @@ def main():
             emit(uifd, typ, code, val)
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

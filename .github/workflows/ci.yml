@@ -1,0 +1,63 @@
+# What has to hold before anything is merged.
+#
+# Everything here is meant to be run on somebody else's machine: install.sh
+# copies scripts into ~/.local/bin and installs a systemd unit, and logid.cfg
+# is read by a daemon running as root. A mistake is found by the person
+# following the README, so the point of this check is to find it first.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Installer, scripts and logid config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # ruff lints without importing anything, which matters: these scripts
+      # import logitech_receiver from Solaar and talk to uinput, so they cannot
+      # be imported on a runner at all.
+      - run: pip install ruff libconf
+
+      - run: shellcheck install.sh
+
+      - run: bash -n install.sh
+
+      - run: ruff check *.py
+
+      - run: python -m py_compile *.py
+
+      # A malformed logid.cfg means logid does not start, and the only symptom
+      # is a mouse that behaves like a stock mouse. libconf parses the same
+      # libconfig format logid reads.
+      - name: logid.cfg parses, and describes the device it claims to
+        run: |
+          python - <<'PY'
+          import libconf
+
+          with open("logid.cfg") as fh:
+              config = libconf.load(fh)
+
+          devices = config["devices"]
+          assert devices, "no devices in logid.cfg"
+          device = devices[0]
+          assert device["name"] == "MX Master 4", device["name"]
+          assert device["buttons"], "no buttons configured"
+          print(f'{device["name"]}: {len(device["buttons"])} buttons, dpi {device["dpi"]}')
+          PY
